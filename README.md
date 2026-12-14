@@ -7,7 +7,7 @@ A clipboard manager for KDE Plasma on Wayland, written in Rust. It replaces Klip
 - **Meta+V** opens a searchable popup with two tabs: **History** (what you copied) and **Notes** (what you saved). Each item shows its date. Press Enter to put an item back on the clipboard.
 - **Tray icon:** click it to open the popup.
 - **Keeps the clipboard alive** after the app you copied from closes.
-- **Password managers:** copies marked as passwords (KeePassXC etc.) are never stored.
+- **Password managers:** copies marked as passwords (KeePassXC etc.) are never stored. Browser extensions can't mark their copies, so text that *looks* like a password is treated the same way: it's not saved and the toast hides it. That means one word mixing upper/lowercase, digits and symbols, or a passphrase like `seldom-quarter-boxer` (3+ dash-separated words). Kebab-case text such as `fix-toast-preview` matches too, so it stays on the clipboard but isn't saved to history.
 
 ## Install (NixOS + Home Manager)
 

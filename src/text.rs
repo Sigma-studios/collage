@@ -58,6 +58,76 @@ fn human_date_relative(when: DateTime<Local>, now: DateTime<Local>) -> String {
     }
 }
 
+/// Guess whether `text` is a password or token, for copies whose source
+/// didn't set `x-kde-passwordManagerHint` (browser extensions can't).
+/// Two shapes count:
+/// - a single word of 8–128 chars, not a URL, path or email address, that
+///   mixes at least three of: lowercase, uppercase, digits, symbols;
+/// - a generated passphrase: see [`looks_like_passphrase`].
+///
+/// Matches aren't saved to history, so kebab-case text with 3+ parts
+/// (`fix-toast-preview`) isn't saved either.
+pub fn looks_like_secret(text: &str) -> bool {
+    let t = text.trim();
+    looks_like_passphrase(t) || looks_like_password(t)
+}
+
+/// `word-word-word`: 3–10 dash-separated groups of 3–20 letters, all
+/// lowercase or Capitalized, optionally ending in one digit. This is
+/// Bitwarden's passphrase format (with its "capitalize" and "include number"
+/// options), which also covers random groups like `jdqjdjqdjq-qjdjdqjdqjd-jgejgjgej`.
+fn looks_like_passphrase(t: &str) -> bool {
+    if t.len() < 12 {
+        return false;
+    }
+    let groups: Vec<&str> = t.split('-').collect();
+    (3..=10).contains(&groups.len()) && groups.iter().all(|g| is_passphrase_group(g))
+}
+
+fn is_passphrase_group(g: &str) -> bool {
+    let word = g.strip_suffix(|c: char| c.is_ascii_digit()).unwrap_or(g);
+    let mut chars = word.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (3..=20).contains(&word.chars().count())
+        && first.is_alphabetic()
+        && chars.all(|c| c.is_lowercase())
+}
+
+fn looks_like_password(t: &str) -> bool {
+    let len = t.chars().count();
+    if !(8..=128).contains(&len) || t.chars().any(char::is_whitespace) {
+        return false;
+    }
+    if t.contains("://") || t.starts_with("www.") || t.starts_with(['/', '~', '.']) {
+        return false;
+    }
+    if is_email(t) {
+        return false;
+    }
+    let classes = [
+        t.chars().any(|c| c.is_lowercase()),
+        t.chars().any(|c| c.is_uppercase()),
+        t.chars().any(|c| c.is_ascii_digit()),
+        t.chars().any(|c| !c.is_alphanumeric()),
+    ];
+    classes.iter().filter(|&&has| has).count() >= 3
+}
+
+fn is_email(t: &str) -> bool {
+    let Some((local, domain)) = t.split_once('@') else {
+        return false;
+    };
+    let ok = |c: char| c.is_alphanumeric() || "._%+-".contains(c);
+    !local.is_empty()
+        && local.chars().all(ok)
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && domain.chars().all(|c| c.is_alphanumeric() || ".-".contains(c))
+}
+
 /// Case-insensitive "all words present" match.
 pub fn matches(haystack_lower: &str, terms: &[String]) -> bool {
     terms.iter().all(|t| haystack_lower.contains(t.as_str()))
@@ -77,6 +147,36 @@ mod tests {
         assert_eq!(one_line("abcdefghij", 4), "abcd…");
         assert_eq!(lines("x\n\n y\nz\nw", 2, 80), "x\n y …");
         assert_eq!(truncate("héllo", 2), "hé…");
+    }
+
+    #[test]
+    fn secrets() {
+        for yes in [
+            "Xk9mQ2vLp4Rt7w",
+            "hunter2!x",
+            "correct-Horse-7", "sk-ant-api03-AbC123", "p@ssW0rd",
+            "jdqjdjqdjq-qjdjdqjdqjd-jgejgjgej",
+            "seldom-quarter-boxer",
+            "Seldom-Quarter7-Boxer",
+            "épée-forêt-château",
+        ] {
+            assert!(looks_like_secret(yes), "{yes}");
+        }
+        for no in [
+            "hello world Abc1!",
+            "Short1!",
+            "https://Example.com/a1",
+            "/home/User/file1.txt",
+            "John.Doe42@example.com",
+            "0a417d8e1f2b3c4d",
+            "snake_case_name",
+            "my-thing",
+            "ab-cd-ef-gh",
+            "rust-analyzer",
+            "a--b-cccccc-dddd",
+        ] {
+            assert!(!looks_like_secret(no), "{no}");
+        }
     }
 
     #[test]

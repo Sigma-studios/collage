@@ -316,6 +316,16 @@ impl Daemon {
                 if text.trim().is_empty() {
                     return;
                 }
+                if text::looks_like_secret(&text) {
+                    // Treated like a marked password: not stored, not
+                    // restored if the source app quits, preview hidden.
+                    self.last_text = None;
+                    if announce {
+                        let preview = self.cfg.toast_preview.then(|| "password hidden, not saved".to_string());
+                        self.show_toast(ToastKind::Copied, "Copied", preview);
+                    }
+                    return;
+                }
                 if let Err(e) = self.store.add_clip(&text, self.cfg.history_limit) {
                     log::warn!("saving history: {e}");
                 }
